@@ -1,0 +1,106 @@
+enemy_color: "red"
+#enemy_color: "blue"
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+min_confidence: 0.5
+use_traditional: false
+rotate_image_180: true   #相机倒装则设置为true
+
+#####-----ROI-----#####
+roi: 
+  x: 420
+  y: 50
+  width: 600
+  height: 600
+
+use_roi: false
+
+#####-----传统方法参数-----#####
+threshold: 150
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+
+#####-----tracker参数-----#####
+min_detect_count: 5
+max_temp_lost_count: 15
+outpost_max_temp_lost_count: 75
+
+#####-----aimer参数-----#####
+yaw_offset: 0 # degree -2.5
+pitch_offset: 0 # degree 2
+comming_angle: 55 # degree
+leaving_angle: 20 # degree
+decision_speed: 7 # rad/s
+high_speed_delay_time: 0.0 # s
+low_speed_delay_time: 0.0 # s planner use this value
+
+#####-----shooter参数-----#####
+first_tolerance: 3 # 近距离射击容差，degree
+second_tolerance: 2 # 远距离射击容差，degree
+judge_distance: 2 #距离判断阈值
+auto_fire: false # 是否由自瞄控制射击
+
+camera_name: "hikrobot"
+exposure_ms: 2.0
+gain: 16.9
+vid_pid: "2bdf:0001"
+
+#  1  0  0
+#  0  1  0
+#  0  0  1
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+# 重投影误差: 0.1820px
+camera_matrix: [ 1768.044795 ,0.000000 ,726.574040,
+  0.000000 ,1768.577472, 553.267377,
+  0.000000 ,0.000000, 1.000000]
+distort_coeffs: [-0.071906 ,0.108809 ,-0.000421 ,-0.000405 ,0.000000]
+# 相机同理想情况的偏角: yaw-179.06 pitch1.81 roll0.78 degree
+R_camera2gimbal: [0.016220472104889305, -0.031721564906725022, -0.99936511776455506, 0.99977538312047487, -0.013121467963348676, 0.016643628955088318, -0.013641099332618121, -0.99941061100948658, 0.031501603302727554]
+t_camera2gimbal: [-0.15560667165202766, -0.0045813593833045046, -0.040843853763812284]
+
+
+#####-----tcp_serial参数-----#####
+tcp_serial_port: "/dev/ttyACM0"
+tcp_serial_baudrate: 921600
+#下发频率，0与视觉主循环帧率相同，其他值则为固定频率，如300为300hz
+tcp_serial_send_rate_hz: 500
+
+#####-----cboard参数-----#####
+quaternion_canid: 0x100
+bullet_speed_canid: 0x101
+send_canid: 0xff
+can_interface: "can0"
+
+#####-----gimbal参数-----#####
+com_port: "/dev/gimbal"
+
+#####-----planner-----#####
+fire_thresh: 0.0035
+
+max_yaw_acc: 50
+Q_yaw: [9e6, 0]
+R_yaw: [1]
+
+max_pitch_acc: 100
+Q_pitch: [9e6, 0]
+R_pitch: [1]
+
+#####-----buff_detector参数-----#####
+model: "assets/yolo11_buff_int8.xml"
+
+#####-----buff_aimer参数-----#####
+fire_gap_time: 0.700   # s
+predict_time: 0.120     # s

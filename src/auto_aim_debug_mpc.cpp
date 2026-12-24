@@ -1,0 +1,235 @@
+#include <fmt/core.h>
+
+#include <chrono>
+#include <nlohmann/json.hpp>
+#include <opencv2/opencv.hpp>
+#include <thread>
+#include <yaml-cpp/yaml.h>
+
+#include "io/camera.hpp"
+#include "io/tcp_serial/tcp_serial.hpp"
+#include "tasks/auto_aim/planner/planner.hpp"
+#include "tasks/auto_aim/solver.hpp"
+#include "tasks/auto_aim/tracker.hpp"
+#include "tasks/auto_aim/yolo.hpp"
+#include "tools/exiter.hpp"
+#include "tools/img_tools.hpp"
+#include "tools/logger.hpp"
+#include "tools/math_tools.hpp"
+#include "tools/plotter.hpp"
+#include "tools/recorder.hpp"
+
+const std::string keys =
+  "{help h usage ? |                        | 输出命令行参数说明}"
+  "{@config-path   | configs/standard3.yaml | 位置参数，yaml配置文件路径 }";
+
+int main(int argc, char * argv[])
+{
+  tools::Exiter exiter;
+  tools::Plotter plotter;
+  tools::Recorder recorder;
+
+  cv::CommandLineParser cli(argc, argv, keys);
+  auto config_path = cli.get<std::string>(0);
+  if (cli.has("help") || config_path.empty()) {
+    cli.printMessage();
+    return 0;
+  }
+
+  io::TcpSerial tcp_serial(config_path);
+  io::Camera camera(config_path);
+
+  auto_aim::YOLO yolo(config_path, true);
+  auto_aim::Solver solver(config_path);
+  auto_aim::Tracker tracker(config_path, solver);
+  auto_aim::Planner planner(config_path);
+
+  const auto yaml = YAML::LoadFile(config_path);
+  const bool auto_fire = yaml["auto_fire"] ? yaml["auto_fire"].as<bool>() : false;
+  const auto camera_matrix = yaml["camera_matrix"].as<std::vector<double>>();
+  const double cx = camera_matrix[2];
+  const double cy = camera_matrix[5];
+  cv::Mat img;
+  std::chrono::steady_clock::time_point t;
+  const auto plot_start = std::chrono::steady_clock::now();
+  auto fps_start = std::chrono::steady_clock::now();
+  int fps_frames = 0;
+  double fps = 0.0;
+  while (!exiter.exit()) {
+    camera.read(img, t);
+    auto q = tcp_serial.imu_at(t);
+    recorder.record(img, q, t);  //开启内录
+
+    solver.set_R_gimbal2world(q);
+    auto armors = yolo.detect(img);
+    auto targets = tracker.track(armors, t);
+
+    io::GimbalCommand tx;
+    auto rx = tcp_serial.latest_state();
+    const bool connected = tcp_serial.connected();
+    auto plan = targets.empty()
+                  ? planner.plan(std::nullopt, rx.bullet_speed)
+                  : planner.plan(targets.front(), rx.bullet_speed);
+    const bool effective_control = plan.control;
+    const bool planner_fire = plan.fire;
+    const bool fire_allowed = auto_fire && effective_control && planner_fire;
+    if (effective_control) {
+      tx.yaw = plan.yaw;
+      tx.yaw_vel = plan.yaw_vel;
+      tx.yaw_acc = plan.yaw_acc;
+      tx.pitch = plan.pitch;
+      tx.pitch_vel = plan.pitch_vel;
+      tx.pitch_acc = plan.pitch_acc;
+      tx.gimbal_control = static_cast<uint8_t>(0x80 | (fire_allowed ? 0x01 : 0x00));
+    } else if (connected) {
+      // No target: release upper control without commanding a new angle.
+      tx.yaw = rx.yaw;
+      tx.pitch = rx.pitch;
+    }
+    if (connected) tcp_serial.send(tx);
+
+    {
+      auto send_ts = std::chrono::steady_clock::now();
+      auto state = tcp_serial.latest_state();
+      double vis_age_ms = tools::delta_time(send_ts, t) * 1000.0;
+
+      tools::logger()->info(
+        "[SEND] ts={} n_armor={} ctrl={} target_yaw={:.2f}deg target_pitch={:.2f}deg "
+        "feedback_yaw={:.2f}deg feedback_pitch={:.2f}deg vis_age={:.1f}ms",
+        std::chrono::duration_cast<std::chrono::milliseconds>(send_ts.time_since_epoch()).count(),
+        armors.size(),
+        effective_control ? 1 : 0,
+        tx.yaw * 57.2957795, tx.pitch * 57.2957795,
+        state.yaw * 57.2957795, state.pitch * 57.2957795,
+        vis_age_ms);
+
+      nlohmann::json plot_data;
+      plot_data["t"] = tools::delta_time(send_ts, plot_start);
+      plot_data["target_yaw"] = plan.target_yaw;
+      plot_data["target_pitch"] = plan.target_pitch;
+      plot_data["mpc_yaw"] = plan.yaw;
+      plot_data["mpc_pitch"] = plan.pitch;
+      plot_data["mpc_yaw_vel"] = plan.yaw_vel;
+      plot_data["mpc_yaw_acc"] = plan.yaw_acc;
+      plot_data["mpc_pitch_vel"] = plan.pitch_vel;
+      plot_data["mpc_pitch_acc"] = plan.pitch_acc;
+      plot_data["tx_yaw"] = tx.yaw;
+      plot_data["tx_pitch"] = tx.pitch;
+      plot_data["fire_control"] =
+        (effective_control && (tx.gimbal_control & 0x01)) ? 1 : 0;
+      plot_data["feedback_yaw"] = state.yaw;
+      plot_data["feedback_pitch"] = state.pitch;
+      plot_data["yaw_error"] = tools::limit_rad(tx.yaw - state.yaw);
+      plot_data["pitch_error"] = tx.pitch - state.pitch;
+      plot_data["yaw_vel"] = state.yaw_vel;
+      plot_data["pitch_vel"] = state.pitch_vel;
+      plot_data["control"] = effective_control ? 1 : 0;
+      plot_data["n_armor"] = armors.size();
+      plot_data["vis_age_ms"] = vis_age_ms;
+      plot_data["fps"] = fps;
+      plotter.plot(plot_data);
+    }
+    static int dbg_frame = 0;
+    dbg_frame++;
+
+    // 绘制检测角点
+    for (const auto & armor : armors) {
+      for (const auto & p : armor.points) {
+        cv::circle(img, p, 4, {0, 255, 255}, -1);
+      }
+    }
+
+    if (!targets.empty()) {
+      auto target = targets.front();
+
+      // 调试：输出整车观测原始数据 + 云台角度
+      if (dbg_frame % 30 == 0) {
+        auto xyzalist = target.armor_xyza_list();
+        if (!xyzalist.empty()) {
+          // EKF 状态
+          std::string yaws;
+          for (size_t i = 0; i < xyzalist.size(); i++) {
+            yaws += fmt::format("{}:{:.0f} ", i, xyzalist[i][3] * 57.3);
+          }
+          auto & d = xyzalist[std::min(size_t(2), xyzalist.size()-1)];
+          // 原始 solvePnP 观测 (取第一个匹配的 armor)
+          std::string raw_xyz = "N/A";
+          for (const auto & a : armors) {
+            if (a.name == target.name && a.type == target.armor_type) {
+              raw_xyz = fmt::format("[{:.3f} {:.3f} {:.3f}] ypr=[{:.1f} {:.1f} {:.1f}]",
+                                    a.xyz_in_world[0], a.xyz_in_world[1], a.xyz_in_world[2],
+                                    a.ypr_in_world[0]*57.3, a.ypr_in_world[1]*57.3, a.ypr_in_world[2]*57.3);
+              break;
+            }
+          }
+          auto rx = tcp_serial.latest_state();
+          auto R_gw = solver.R_gimbal2world();
+          auto gimbal_ypr = tools::eulers(R_gw, 2, 1, 0);
+          auto ekf_x = target.ekf_x();
+          //tools::logger()->info(
+            //"[OBS] EKF xyz=[{:.3f} {:.3f} {:.3f}] yaws=[{}] dist={:.2f}m | raw={} | gimbal: feedback_yaw={:.1f}° feedback_pitch={:.2f}rad Rgw_ypr=[{:.1f} {:.1f} {:.1f}]° | r1={:.3f} r2={:.3f} h={:.3f}",
+            //d[0], d[1], d[2], yaws,
+            //std::sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]),
+            //raw_xyz,
+            //rx.yaw, rx.pitch,
+            //gimbal_ypr[0] * 57.3, gimbal_ypr[1] * 57.3, gimbal_ypr[2] * 57.3,
+            //ekf_x[8], ekf_x[9], ekf_x[10]);
+        }
+      }
+
+
+      // 当前帧target更新后 (Rz180下暂不加π补偿)
+      std::vector<Eigen::Vector4d> armor_xyza_list = target.armor_xyza_list();
+      for (const Eigen::Vector4d & xyza : armor_xyza_list) {
+        auto image_points =
+          solver.reproject_armor(xyza.head(3), xyza[3], target.armor_type, target.name);
+        tools::draw_points(img, image_points, {0, 255, 0});
+      }
+
+      // MPC选择的最终目标点：红色标记。
+      const auto & aim_xyza = planner.debug_xyza;
+      auto aim_image_points = solver.reproject_armor(
+        aim_xyza.head(3), aim_xyza[3], target.armor_type, target.name);
+      tools::draw_points(img, aim_image_points, {0, 0, 255});
+      if (!aim_image_points.empty()) {
+        cv::Point2f aim_center{0.0F, 0.0F};
+        for (const auto & point : aim_image_points) aim_center += point;
+        aim_center *= 1.0F / static_cast<float>(aim_image_points.size());
+        cv::drawMarker(img, aim_center, {0, 0, 255}, cv::MARKER_CROSS, 28, 2);
+      }
+    }
+
+    cv::drawMarker(
+      img, cv::Point2f(static_cast<float>(cx), static_cast<float>(cy)), {0, 0, 255},
+      cv::MARKER_CROSS, 30, 2);
+    cv::Mat display;
+    cv::rotate(img, display, cv::ROTATE_180);  // 显示时把画面正过来
+    cv::resize(display, display, {}, 0.5, 0.5);
+    ++fps_frames;
+    const auto now = std::chrono::steady_clock::now();
+    const double fps_elapsed = tools::delta_time(now, fps_start);
+    if (fps_elapsed >= 1.0) {
+      fps = static_cast<double>(fps_frames) / fps_elapsed;
+      tools::logger()->info("FPS: {:.1f}", fps);
+      fps_frames = 0;
+      fps_start = now;
+    }
+    tools::draw_text(display, fmt::format("FPS: {:.1f}", fps), {20, 35}, {0, 255, 0}, 0.8, 2);
+    cv::imshow("reprojection", display);
+    auto key = cv::waitKey(1);
+    if (key == 'q') break;
+  }
+
+  // 退出时显式关闭上位机云台控制。
+  if (tcp_serial.connected()) {
+    const auto final_state = tcp_serial.latest_state();
+    io::GimbalCommand final_command;
+    final_command.yaw = final_state.yaw;
+    final_command.pitch = final_state.pitch;
+    final_command.gimbal_control = 0;
+    tcp_serial.send(final_command);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+
+  return 0;
+}

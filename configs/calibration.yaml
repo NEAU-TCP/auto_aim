@@ -1,0 +1,19 @@
+pattern_cols: 12
+pattern_rows: 9
+center_distance_mm: 15
+
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0,  0, 0, 1]
+
+camera_name: "hikrobot"
+exposure_ms: 20
+gain: 16.0
+vid_pid: "2bdf:0001"
+
+camera_matrix: [ 1754.594290 ,0.000000 ,736.089897,
+ 0.000000, 1753.595476, 558.165765,
+ 0.000000, 0.000000 ,1.000000]
+distort_coeffs: [-0.070086 ,0.120514 ,-0.000146, 0.000744 ,0.000000]
+#####-----tcp_serial参数-----#####
+tcp_serial_port: "/dev/ttyACM0"
+tcp_serial_baudrate: 921600
+tcp_serial_send_rate_hz: 0

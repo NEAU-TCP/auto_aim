@@ -36,10 +36,16 @@ max_rectangular_error: 25 # degree
 min_detect_count: 5
 max_temp_lost_count: 15
 outpost_max_temp_lost_count: 75
+ekf_v1: 100.0 # EKF位置过程噪声
+ekf_v2: 400.0 # EKF角度/角速度过程噪声
 
 #####-----aimer参数-----#####
-yaw_offset: 0 # degree -2.5
-pitch_offset: 0 # degree 2
+yaw_offset: 0.0 # degree -2.5
+# 下位机 yaw 零点补偿，单位 degree
+yaw_zero_offset: 0.0
+pitch_offset: 0.0 # degree 2
+# 下位机 pitch 零点补偿，单位 degree
+pitch_zero_offset: -3.2
 comming_angle: 55 # degree
 leaving_angle: 20 # degree
 decision_speed: 7 # rad/s
@@ -78,6 +84,9 @@ tcp_serial_baudrate: 921600
 #下发频率，0与视觉主循环帧率相同，其他值则为固定频率，如300为300hz
 tcp_serial_send_rate_hz: 500
 
+# 是否开启内录，开启后在 records/ 下保存 avi 和云台姿态 txt
+record_enable: false
+
 #####-----cboard参数-----#####
 quaternion_canid: 0x100
 bullet_speed_canid: 0x101
@@ -88,7 +97,7 @@ can_interface: "can0"
 com_port: "/dev/gimbal"
 
 #####-----planner-----#####
-fire_thresh: 0.0035
+fire_thresh: 0.0001
 
 max_yaw_acc: 50
 Q_yaw: [9e6, 0]

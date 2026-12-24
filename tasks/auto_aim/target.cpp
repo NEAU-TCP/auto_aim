@@ -9,7 +9,7 @@ namespace auto_aim
 {
 Target::Target(
   const Armor & armor, std::chrono::steady_clock::time_point t, double radius, int armor_num,
-  Eigen::VectorXd P0_dig)
+  Eigen::VectorXd P0_dig, double process_noise_v1, double process_noise_v2)
 : name(armor.name),
   armor_type(armor.type),
   jumped(false),
@@ -19,7 +19,9 @@ Target::Target(
   t_(t),
   is_switch_(false),
   is_converged_(false),
-  switch_count_(0)
+  switch_count_(0),
+  process_noise_v1_(process_noise_v1),
+  process_noise_v2_(process_noise_v2)
 {
   auto r = radius;
   priority = armor.priority;
@@ -98,8 +100,8 @@ void Target::predict(double dt)
     v1 = 10;   // 前哨站加速度方差
     v2 = 0.1;  // 前哨站角加速度方差
   } else {
-    v1 = 100;  // 加速度方差
-    v2 = 400;  // 角加速度方差
+    v1 = process_noise_v1_;  // 加速度方差
+    v2 = process_noise_v2_;  // 角加速度方差
   }
   auto a = dt * dt * dt * dt / 4;
   auto b = dt * dt * dt / 2;

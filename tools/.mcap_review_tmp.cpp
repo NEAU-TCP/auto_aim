@@ -40,6 +40,10 @@ int main(int argc, char ** argv)
 
   Stat t, target_yaw, feedback_yaw, feedback_yaw_command_frame;
   Stat target_pitch, feedback_pitch;
+  Stat raw_target_yaw, raw_target_pitch, raw_target_distance;
+  Stat target_ekf_yaw, target_ekf_pitch, target_ekf_distance, target_ekf_z, target_ekf_vz;
+  Stat target_ekf_x, target_ekf_y;
+  Stat target_ekf_w, ekf_nis, ekf_residual_pitch, mpc_pitch, tx_pitch;
   Stat yaw_error, pitch_error, yaw_vel, pitch_vel, vis_age_ms;
   Stat target_yaw_rate, feedback_yaw_rate;
   size_t messages = 0;
@@ -68,6 +72,12 @@ int main(int argc, char ** argv)
       continue;
     }
 
+    if (messages == 1) {
+      std::cout << "keys:";
+      for (auto it = data.begin(); it != data.end(); ++it) std::cout << ' ' << it.key();
+      std::cout << '\n';
+    }
+
     auto add = [&](const char * key, Stat & stat) {
       if (data.contains(key) && data[key].is_number()) stat.add(data[key].get<double>());
     };
@@ -77,6 +87,27 @@ int main(int argc, char ** argv)
     add("feedback_yaw_command_frame", feedback_yaw_command_frame);
     add("target_pitch", target_pitch);
     add("feedback_pitch", feedback_pitch);
+    add("raw_target_yaw", raw_target_yaw);
+    add("raw_target_pitch", raw_target_pitch);
+    add("raw_target_distance", raw_target_distance);
+    add("target_ekf_x", target_ekf_x);
+    add("target_ekf_y", target_ekf_y);
+    add("target_ekf_z", target_ekf_z);
+    add("target_ekf_vz", target_ekf_vz);
+    add("target_ekf_w", target_ekf_w);
+    add("ekf_nis", ekf_nis);
+    add("ekf_residual_pitch", ekf_residual_pitch);
+    add("mpc_pitch", mpc_pitch);
+    add("tx_pitch", tx_pitch);
+    if (data.contains("target_ekf_x") && data.contains("target_ekf_y") &&
+        data.contains("target_ekf_z")) {
+      const double px = data.value("target_ekf_x", 0.0);
+      const double py = data.value("target_ekf_y", 0.0);
+      const double pz = data.value("target_ekf_z", 0.0);
+      target_ekf_yaw.add(std::atan2(py, px));
+      target_ekf_pitch.add(std::atan2(pz, std::hypot(px, py)));
+      target_ekf_distance.add(std::sqrt(px * px + py * py + pz * pz));
+    }
     add("yaw_error", yaw_error);
     add("pitch_error", pitch_error);
     add("yaw_vel", yaw_vel);
@@ -168,6 +199,19 @@ int main(int argc, char ** argv)
   print("feedback_pitch", feedback_pitch);
   print("yaw_error", yaw_error);
   print("pitch_error", pitch_error);
+  print("raw_target_yaw", raw_target_yaw);
+  print("raw_target_pitch", raw_target_pitch);
+  print("raw_target_distance", raw_target_distance);
+  print("target_ekf_yaw", target_ekf_yaw);
+  print("target_ekf_pitch", target_ekf_pitch);
+  print("target_ekf_distance", target_ekf_distance);
+  print("target_ekf_z", target_ekf_z);
+  print("target_ekf_vz", target_ekf_vz);
+  print("target_ekf_w", target_ekf_w);
+  print("ekf_nis", ekf_nis);
+  print("ekf_residual_pitch", ekf_residual_pitch);
+  print("mpc_pitch", mpc_pitch);
+  print("tx_pitch", tx_pitch);
   print("yaw_vel", yaw_vel);
   print("pitch_vel", pitch_vel);
   print("vis_age_ms", vis_age_ms);

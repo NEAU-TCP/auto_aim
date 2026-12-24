@@ -46,6 +46,7 @@ int main(int argc, char * argv[])
 
   const auto yaml = YAML::LoadFile(config_path);
   const bool auto_fire = yaml["auto_fire"] ? yaml["auto_fire"].as<bool>() : false;
+  const bool record_enable = yaml["record_enable"] ? yaml["record_enable"].as<bool>() : false;
   const auto camera_matrix = yaml["camera_matrix"].as<std::vector<double>>();
   const double cx = camera_matrix[2];
   const double cy = camera_matrix[5];
@@ -58,7 +59,7 @@ int main(int argc, char * argv[])
   while (!exiter.exit()) {
     camera.read(img, t);
     auto q = tcp_serial.imu_at(t);
-    recorder.record(img, q, t);  //开启内录
+    if (record_enable) recorder.record(img, q, t);
 
     solver.set_R_gimbal2world(q);
     auto armors = yolo.detect(img);
@@ -115,8 +116,12 @@ int main(int argc, char * argv[])
       plot_data["mpc_pitch_acc"] = plan.pitch_acc;
       plot_data["tx_yaw"] = tx.yaw;
       plot_data["tx_pitch"] = tx.pitch;
-      plot_data["fire_control"] =
-        (effective_control && (tx.gimbal_control & 0x01)) ? 1 : 0;
+      // Keep fire-control evaluation visible even when auto_fire is disabled.
+      // fire_command is the actual bit sent to the lower controller.
+      plot_data["fire_control"] = (effective_control && planner_fire) ? 1 : 0;
+      plot_data["fire_candidate"] = (effective_control && planner_fire) ? 1 : 0;
+      plot_data["fire_command"] = (tx.gimbal_control & 0x01) ? 1 : 0;
+      plot_data["auto_fire_enabled"] = auto_fire ? 1 : 0;
       plot_data["feedback_yaw"] = state.yaw;
       plot_data["feedback_pitch"] = state.pitch;
       plot_data["yaw_error"] = tools::limit_rad(tx.yaw - state.yaw);
@@ -127,6 +132,69 @@ int main(int argc, char * argv[])
       plot_data["n_armor"] = armors.size();
       plot_data["vis_age_ms"] = vis_age_ms;
       plot_data["fps"] = fps;
+
+      // Target/EKF diagnostics. Keep these separate from the command signals so
+      // a recorded plot can distinguish detector noise from filter or control issues.
+      plot_data["target_valid"] = targets.empty() ? 0 : 1;
+      plot_data["target_ekf_x"] = 0.0;
+      plot_data["target_ekf_vx"] = 0.0;
+      plot_data["target_ekf_y"] = 0.0;
+      plot_data["target_ekf_vy"] = 0.0;
+      plot_data["target_ekf_z"] = 0.0;
+      plot_data["target_ekf_vz"] = 0.0;
+      plot_data["target_ekf_angle"] = 0.0;
+      plot_data["target_ekf_w"] = 0.0;
+      plot_data["target_ekf_yaw"] = 0.0;
+      plot_data["target_ekf_pitch"] = 0.0;
+      plot_data["target_ekf_distance"] = 0.0;
+      plot_data["raw_target_yaw"] = 0.0;
+      plot_data["raw_target_pitch"] = 0.0;
+      plot_data["raw_target_distance"] = 0.0;
+      plot_data["ekf_residual_yaw"] = 0.0;
+      plot_data["ekf_residual_pitch"] = 0.0;
+      plot_data["ekf_residual_distance"] = 0.0;
+      plot_data["ekf_residual_angle"] = 0.0;
+      plot_data["ekf_nis"] = 0.0;
+      plot_data["ekf_nees"] = 0.0;
+      plot_data["ekf_nis_fail_rate"] = 0.0;
+      plot_data["pitch_ref_error"] = plan.target_pitch - plan.pitch;
+      if (!targets.empty()) {
+        const auto & target = targets.front();
+        const auto x = target.ekf_x();
+        plot_data["target_ekf_x"] = x[0];
+        plot_data["target_ekf_vx"] = x[1];
+        plot_data["target_ekf_y"] = x[2];
+        plot_data["target_ekf_vy"] = x[3];
+        plot_data["target_ekf_z"] = x[4];
+        plot_data["target_ekf_vz"] = x[5];
+        plot_data["target_ekf_angle"] = x[6];
+        plot_data["target_ekf_w"] = x[7];
+        const Eigen::Vector3d ekf_position{x[0], x[2], x[4]};
+        const auto ekf_ypd = tools::xyz2ypd(ekf_position);
+        plot_data["target_ekf_yaw"] = ekf_ypd[0];
+        plot_data["target_ekf_pitch"] = ekf_ypd[1];
+        plot_data["target_ekf_distance"] = ekf_ypd[2];
+
+        const auto & ekf_data = target.ekf().data;
+        plot_data["ekf_residual_yaw"] = ekf_data.at("residual_yaw");
+        plot_data["ekf_residual_pitch"] = ekf_data.at("residual_pitch");
+        plot_data["ekf_residual_distance"] = ekf_data.at("residual_distance");
+        plot_data["ekf_residual_angle"] = ekf_data.at("residual_angle");
+        plot_data["ekf_nis"] = ekf_data.at("nis");
+        plot_data["ekf_nees"] = ekf_data.at("nees");
+        plot_data["ekf_nis_fail_rate"] = ekf_data.at("recent_nis_failures");
+
+        // Match the same target type/name used by Tracker and expose the raw
+        // world-frame PnP measurement before it enters the EKF.
+        for (const auto & armor : armors) {
+          if (armor.name != target.name || armor.type != target.armor_type) continue;
+          const auto raw_ypd = tools::xyz2ypd(armor.xyz_in_world);
+          plot_data["raw_target_yaw"] = raw_ypd[0];
+          plot_data["raw_target_pitch"] = raw_ypd[1];
+          plot_data["raw_target_distance"] = raw_ypd[2];
+          break;
+        }
+      }
       plotter.plot(plot_data);
     }
     static int dbg_frame = 0;

@@ -18,7 +18,7 @@ constexpr size_t TX_SIZE = 28;
 constexpr size_t GAIN_TX_SIZE = 19;
 constexpr float PI = 3.14159265358979323846F;
 constexpr float TWO_PI = 2.0F * PI;
-constexpr float YAW_FEEDBACK_SCALE = 1.0F;
+constexpr float YAW_FEEDBACK_SCALE = 57.3F;
 constexpr std::array<uint8_t, 4> RX_TAIL{0xF5, 0x00, 0xAA, 0x0A};
 
 float read_f32(const uint8_t * data)

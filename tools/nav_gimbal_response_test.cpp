@@ -17,6 +17,7 @@ namespace
 constexpr size_t RX_SIZE = 46;
 constexpr size_t TX_SIZE = 28;
 constexpr size_t GAIN_TX_SIZE = 19;
+constexpr float YAW_FEEDBACK_SCALE = 57.3F;
 
 float get_f32(const uint8_t * data)
 {
@@ -71,8 +72,8 @@ std::array<uint8_t, GAIN_TX_SIZE> make_feedforward()
 void print_feedback(const std::array<uint8_t, RX_SIZE> & feedback, uint64_t index, float target_yaw,
                     float target_pitch)
 {
-  const float yaw_vel = get_f32(feedback.data() + 17);
-  const float yaw = get_f32(feedback.data() + 21);
+  const float yaw_vel = get_f32(feedback.data() + 17) * YAW_FEEDBACK_SCALE;
+  const float yaw = get_f32(feedback.data() + 21) * YAW_FEEDBACK_SCALE;
   const float pitch_vel = get_f32(feedback.data() + 25);
   const float pitch = get_f32(feedback.data() + 29);
   const float bullet_speed = get_f32(feedback.data() + 33);

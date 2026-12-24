@@ -18,6 +18,7 @@
 namespace
 {
 constexpr size_t FRAME_SIZE = 46;
+constexpr float YAW_FEEDBACK_SCALE = 57.3F;
 constexpr std::array<uint8_t, 4> TAIL{0xF5, 0x00, 0xAA, 0x0A};
 std::atomic<bool> running{true};
 
@@ -58,8 +59,8 @@ bool decode(const std::array<uint8_t, FRAME_SIZE> & frame, Packet & packet)
     return false;
 
   for (size_t i = 0; i < 4; ++i) packet.q[i] = read_f32_le(frame.data() + 1 + i * 4);
-  packet.yaw_rate = read_f32_le(frame.data() + 17);
-  packet.yaw = read_f32_le(frame.data() + 21);
+  packet.yaw_rate = read_f32_le(frame.data() + 17) * YAW_FEEDBACK_SCALE;
+  packet.yaw = read_f32_le(frame.data() + 21) * YAW_FEEDBACK_SCALE;
   packet.pitch_rate = read_f32_le(frame.data() + 25);
   packet.pitch = read_f32_le(frame.data() + 29);
   packet.bullet_speed = read_f32_le(frame.data() + 33);

@@ -18,6 +18,7 @@ constexpr size_t RX_SIZE = 46;
 constexpr size_t TX_SIZE = 28;
 constexpr uint8_t RX_HEAD = 0x5A;
 constexpr uint8_t TX_TYPE = 0xA0;
+constexpr float YAW_FEEDBACK_SCALE = 57.3F;
 constexpr std::array<uint8_t, 4> RX_TAIL{0xF5, 0x00, 0xAA, 0x0A};
 constexpr uint8_t TX_TAIL = 0x0A;
 float read_f32(const uint8_t * data)
@@ -133,10 +134,9 @@ bool TcpSerial::read_state(NavState & state)
   const float q3 = read_f32(frame.data() + 13);
   state.q = Eigen::Quaterniond(q0, q1, q2, q3);
   state.q.normalize();
-  state.yaw_vel = read_f32(frame.data() + 17);
-  state.yaw = read_f32(frame.data() + 21);
-  // RX yaw is already reported in radians by the updated lower controller.
-  // Keep the scale configurable for compatibility with older firmware.
+  // The lower controller returns yaw and yaw rate divided by 57.3.
+  state.yaw_vel = read_f32(frame.data() + 17) * YAW_FEEDBACK_SCALE;
+  state.yaw = read_f32(frame.data() + 21) * YAW_FEEDBACK_SCALE;
   state.pitch_vel = read_f32(frame.data() + 25);
   state.pitch = read_f32(frame.data() + 29);
   state.bullet_speed = read_f32(frame.data() + 33);

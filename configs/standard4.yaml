@@ -36,10 +36,16 @@ min_confidence: 0.8
 min_detect_count: 5
 max_temp_lost_count: 15
 outpost_max_temp_lost_count: 75
+ekf_v1: 100.0 # EKF位置过程噪声
+ekf_v2: 400.0 # EKF角度/角速度过程噪声
 
 #####-----aimer参数-----#####
 yaw_offset: 10 # degree -2.5
+# 下位机 yaw 零点补偿，单位 degree
+yaw_zero_offset: 0.0
 pitch_offset: -5 # degree 2
+# 下位机 pitch 零点补偿，单位 degree
+pitch_zero_offset: 0.0
 comming_angle: 60 # degree
 leaving_angle: 20 # degree
 decision_speed: 8 # rad/s
@@ -76,6 +82,9 @@ t_camera2gimbal: [0.045517325957791413, 0.10544338092767802, 0.03464971088018579
 tcp_serial_port: "/dev/ttyACM0"
 tcp_serial_baudrate: 921600
 tcp_serial_send_rate_hz: 0
+
+# 是否开启内录，开启后在 records/ 下保存 avi 和云台姿态 txt
+record_enable: false
 
 #####-----cboard参数-----#####
 quaternion_canid: 0x100

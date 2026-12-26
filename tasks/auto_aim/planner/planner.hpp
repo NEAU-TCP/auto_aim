@@ -20,6 +20,11 @@ struct Plan
 {
   bool control;
   bool fire;
+  // Target angles before and after the configured zero-point compensation.
+  float raw_target_yaw;
+  float raw_target_pitch;
+  float compensated_target_yaw;
+  float compensated_target_pitch;
   float target_yaw;
   float target_pitch;
   float yaw;

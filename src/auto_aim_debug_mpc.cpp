@@ -46,6 +46,11 @@ int main(int argc, char * argv[])
 
   const auto yaml = YAML::LoadFile(config_path);
   const bool auto_fire = yaml["auto_fire"] ? yaml["auto_fire"].as<bool>() : false;
+  const double fire_thresh = yaml["fire_thresh"] ? yaml["fire_thresh"].as<double>() : 0.0035;
+  const double yaw_zero_offset =
+    yaml["yaw_zero_offset"] ? yaml["yaw_zero_offset"].as<double>() / 57.3 : 0.0;
+  const double pitch_zero_offset =
+    yaml["pitch_zero_offset"] ? yaml["pitch_zero_offset"].as<double>() / 57.3 : 0.0;
   const bool record_enable = yaml["record_enable"] ? yaml["record_enable"].as<bool>() : false;
   const auto camera_matrix = yaml["camera_matrix"].as<std::vector<double>>();
   const double cx = camera_matrix[2];
@@ -73,7 +78,21 @@ int main(int argc, char * argv[])
                   : planner.plan(targets.front(), rx.bullet_speed);
     const bool effective_control = plan.control;
     const bool planner_fire = plan.fire;
-    const bool fire_allowed = auto_fire && effective_control && planner_fire;
+    // Judge the actual fire window with the future target angle against the
+    // latest lower-controller feedback, rather than MPC's internal tracking error.
+    const double fire_feedback_yaw = rx.yaw + yaw_zero_offset;
+    const double fire_feedback_yaw_error =
+      tools::limit_rad(plan.compensated_target_yaw - fire_feedback_yaw);
+    // RX pitch is reported in the lower-controller zero-point convention. Map
+    // it into the compensated command convention before comparing angles.
+    const double fire_feedback_pitch = rx.pitch - pitch_zero_offset;
+    const double fire_feedback_pitch_error =
+      plan.compensated_target_pitch - fire_feedback_pitch;
+    const double fire_feedback_error =
+      std::hypot(fire_feedback_yaw_error, fire_feedback_pitch_error);
+    const bool feedback_fire_ok =
+      connected && effective_control && fire_feedback_error < fire_thresh;
+    const bool fire_allowed = auto_fire && feedback_fire_ok;
     if (effective_control) {
       tx.yaw = plan.yaw;
       tx.yaw_vel = plan.yaw_vel;
@@ -108,6 +127,10 @@ int main(int argc, char * argv[])
       plot_data["t"] = tools::delta_time(send_ts, plot_start);
       plot_data["target_yaw"] = plan.target_yaw;
       plot_data["target_pitch"] = plan.target_pitch;
+      plot_data["raw_target_yaw"] = plan.raw_target_yaw;
+      plot_data["raw_target_pitch"] = plan.raw_target_pitch;
+      plot_data["compensated_target_yaw"] = plan.compensated_target_yaw;
+      plot_data["compensated_target_pitch"] = plan.compensated_target_pitch;
       plot_data["mpc_yaw"] = plan.yaw;
       plot_data["mpc_pitch"] = plan.pitch;
       plot_data["mpc_yaw_vel"] = plan.yaw_vel;
@@ -118,10 +141,16 @@ int main(int argc, char * argv[])
       plot_data["tx_pitch"] = tx.pitch;
       // Keep fire-control evaluation visible even when auto_fire is disabled.
       // fire_command is the actual bit sent to the lower controller.
-      plot_data["fire_control"] = (effective_control && planner_fire) ? 1 : 0;
-      plot_data["fire_candidate"] = (effective_control && planner_fire) ? 1 : 0;
+      plot_data["fire_control"] = feedback_fire_ok ? 1 : 0;
+      plot_data["fire_candidate"] = feedback_fire_ok ? 1 : 0;
       plot_data["fire_command"] = (tx.gimbal_control & 0x01) ? 1 : 0;
       plot_data["auto_fire_enabled"] = auto_fire ? 1 : 0;
+      plot_data["planner_fire"] = planner_fire ? 1 : 0;
+      plot_data["fire_feedback_yaw_error"] = fire_feedback_yaw_error;
+      plot_data["fire_feedback_pitch_error"] = fire_feedback_pitch_error;
+      plot_data["fire_feedback_error"] = fire_feedback_error;
+      plot_data["fire_feedback_yaw"] = fire_feedback_yaw;
+      plot_data["fire_feedback_pitch"] = fire_feedback_pitch;
       plot_data["feedback_yaw"] = state.yaw;
       plot_data["feedback_pitch"] = state.pitch;
       plot_data["yaw_error"] = tools::limit_rad(tx.yaw - state.yaw);

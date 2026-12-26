@@ -75,8 +75,15 @@ Plan Planner::plan(Target target, double bullet_speed)
   Plan plan;
   plan.control = true;
 
-  plan.target_yaw = tools::limit_rad(traj(0, HALF_HORIZON) + yaw0);
-  plan.target_pitch = traj(2, HALF_HORIZON);
+  // The trajectory is generated in the compensated command coordinate system.
+  // Reconstruct the raw target here so the fire-control coordinate conversion
+  // is explicit and visible in diagnostics.
+  plan.compensated_target_yaw = tools::limit_rad(traj(0, HALF_HORIZON) + yaw0);
+  plan.compensated_target_pitch = traj(2, HALF_HORIZON);
+  plan.raw_target_yaw = tools::limit_rad(plan.compensated_target_yaw - yaw_zero_offset_);
+  plan.raw_target_pitch = plan.compensated_target_pitch + pitch_zero_offset_;
+  plan.target_yaw = plan.compensated_target_yaw;
+  plan.target_pitch = plan.compensated_target_pitch;
 
   plan.yaw = tools::limit_rad(yaw_solver_->work->x(0, HALF_HORIZON) + yaw0);
   plan.yaw_vel = yaw_solver_->work->x(1, HALF_HORIZON);

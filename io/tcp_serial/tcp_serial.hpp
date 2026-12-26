@@ -65,6 +65,8 @@ private:
   std::atomic<uint64_t> command_generation_{0};
   uint64_t sent_command_generation_ = 0;
   double send_rate_hz_ = 0.0;
+  double pitch_zero_offset_ = 0.0;
+  double pitch_sign_ = 1.0;
   mutable std::mutex state_mutex_;
   NavState latest_state_{};
   std::deque<NavState> state_buffer_;

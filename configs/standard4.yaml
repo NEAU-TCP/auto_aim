@@ -46,6 +46,8 @@ yaw_zero_offset: 0.0
 pitch_offset: -5 # degree 2
 # 下位机 pitch 零点补偿，单位 degree
 pitch_zero_offset: 0.0
+# 下位机 pitch 反馈方向，按标定结果设为 1 或 -1
+tcp_serial_pitch_sign: 1.0
 comming_angle: 60 # degree
 leaving_angle: 20 # degree
 decision_speed: 8 # rad/s

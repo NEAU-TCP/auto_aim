@@ -51,6 +51,8 @@ int main(int argc, char * argv[])
     yaml["yaw_zero_offset"] ? yaml["yaw_zero_offset"].as<double>() / 57.3 : 0.0;
   const double pitch_zero_offset =
     yaml["pitch_zero_offset"] ? yaml["pitch_zero_offset"].as<double>() / 57.3 : 0.0;
+  const double pitch_sign =
+    yaml["tcp_serial_pitch_sign"] ? yaml["tcp_serial_pitch_sign"].as<double>() : 1.0;
   const bool record_enable = yaml["record_enable"] ? yaml["record_enable"].as<bool>() : false;
   const auto camera_matrix = yaml["camera_matrix"].as<std::vector<double>>();
   const double cx = camera_matrix[2];
@@ -85,7 +87,7 @@ int main(int argc, char * argv[])
       tools::limit_rad(plan.compensated_target_yaw - fire_feedback_yaw);
     // RX pitch is reported in the lower-controller zero-point convention. Map
     // it into the compensated command convention before comparing angles.
-    const double fire_feedback_pitch = rx.pitch - pitch_zero_offset;
+    const double fire_feedback_pitch = pitch_sign * (rx.pitch - pitch_zero_offset);
     const double fire_feedback_pitch_error =
       plan.compensated_target_pitch - fire_feedback_pitch;
     const double fire_feedback_error =

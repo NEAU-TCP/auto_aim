@@ -46,6 +46,8 @@ yaw_zero_offset: 0.0
 pitch_offset: 0.0 # degree 2
 # 下位机 pitch 零点补偿，单位 degree
 pitch_zero_offset: 0.0
+# 下位机 pitch 反馈方向，按标定结果设为 1 或 -1
+tcp_serial_pitch_sign: 1.0
 comming_angle: 55 # degree
 leaving_angle: 20 # degree
 decision_speed: 7 # rad/s
@@ -113,4 +115,3 @@ model: "assets/yolo11_buff_int8.xml"
 #####-----buff_aimer参数-----#####
 fire_gap_time: 0.700   # s
 predict_time: 0.120     # s
-

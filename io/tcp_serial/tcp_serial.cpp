@@ -9,6 +9,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include "tools/logger.hpp"
+#include "tools/math_tools.hpp"
 
 namespace io
 {
@@ -50,6 +51,12 @@ TcpSerial::TcpSerial(const std::string & config_path)
   send_rate_hz_ = yaml["tcp_serial_send_rate_hz"]
                     ? yaml["tcp_serial_send_rate_hz"].as<double>()
                     : 0.0;
+  pitch_zero_offset_ = yaml["pitch_zero_offset"]
+                         ? yaml["pitch_zero_offset"].as<double>() / 57.3
+                         : 0.0;
+  pitch_sign_ = yaml["tcp_serial_pitch_sign"]
+                  ? yaml["tcp_serial_pitch_sign"].as<double>()
+                  : 1.0;
   if (send_rate_hz_ < 0.0) {
     throw std::runtime_error("tcp_serial_send_rate_hz must be >= 0");
   }
@@ -216,19 +223,34 @@ Eigen::Quaterniond TcpSerial::imu_at(std::chrono::steady_clock::time_point times
 {
   std::lock_guard<std::mutex> lock(state_mutex_);
   if (state_buffer_.empty()) return Eigen::Quaterniond::Identity();
-  if (timestamp <= state_buffer_.front().received_at) return state_buffer_.front().q;
-  if (timestamp >= state_buffer_.back().received_at) return state_buffer_.back().q;
-  for (size_t i = 1; i < state_buffer_.size(); ++i) {
-    if (timestamp <= state_buffer_[i].received_at) {
-      const auto & a = state_buffer_[i - 1];
-      const auto & b = state_buffer_[i];
-      const double dt = std::chrono::duration<double>(b.received_at - a.received_at).count();
-      const double k = dt > 1e-9
-                         ? std::chrono::duration<double>(timestamp - a.received_at).count() / dt
-                         : 0.0;
-      return a.q.slerp(k, b.q).normalized();
+  Eigen::Quaterniond q;
+  double pitch = 0.0;
+  if (timestamp <= state_buffer_.front().received_at) {
+    q = state_buffer_.front().q;
+    pitch = state_buffer_.front().pitch;
+  } else if (timestamp >= state_buffer_.back().received_at) {
+    q = state_buffer_.back().q;
+    pitch = state_buffer_.back().pitch;
+  } else {
+    for (size_t i = 1; i < state_buffer_.size(); ++i) {
+      if (timestamp <= state_buffer_[i].received_at) {
+        const auto & a = state_buffer_[i - 1];
+        const auto & b = state_buffer_[i];
+        const double dt = std::chrono::duration<double>(b.received_at - a.received_at).count();
+        const double k = dt > 1e-9
+                           ? std::chrono::duration<double>(timestamp - a.received_at).count() / dt
+                           : 0.0;
+        q = a.q.slerp(k, b.q).normalized();
+        pitch = a.pitch + k * (b.pitch - a.pitch);
+        break;
+      }
     }
   }
-  return state_buffer_.back().q;
+
+  // Keep IMU yaw and roll, replacing only ZYX pitch with the calibrated motor
+  // feedback. pitch_zero_offset is specified in degrees in the RX convention.
+  Eigen::Vector3d ypr = tools::eulers(q, 2, 1, 0);
+  ypr[1] = pitch_sign_ * (pitch - pitch_zero_offset_);
+  return Eigen::Quaterniond(tools::rotation_matrix(ypr)).normalized();
 }
 }  // namespace io

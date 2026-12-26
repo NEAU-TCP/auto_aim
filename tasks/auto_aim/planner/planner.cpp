@@ -21,6 +21,7 @@ Planner::Planner(const std::string & config_path)
   decision_speed_ = tools::read<double>(yaml, "decision_speed");
   high_speed_delay_time_ = tools::read<double>(yaml, "high_speed_delay_time");
   low_speed_delay_time_ = tools::read<double>(yaml, "low_speed_delay_time");
+  fire_delay_time_ = yaml["fire_delay_time"] ? yaml["fire_delay_time"].as<double>() : 0.030;
 
   setup_yaw_solver(config_path);
   setup_pitch_solver(config_path);
@@ -108,6 +109,7 @@ Plan Planner::plan(std::optional<Target> target, double bullet_speed)
 
   double delay_time =
     std::abs(target->ekf_x()[7]) > decision_speed_ ? high_speed_delay_time_ : low_speed_delay_time_;
+  delay_time += fire_delay_time_;
 
   auto future = std::chrono::steady_clock::now() + std::chrono::microseconds(int(delay_time * 1e6));
 

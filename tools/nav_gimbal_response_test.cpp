@@ -1,5 +1,7 @@
 #include <serial/serial.h>
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -11,6 +13,8 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+
+#include "tools/plotter.hpp"
 
 namespace
 {
@@ -101,6 +105,7 @@ int main(int argc, char ** argv)
   }
 
   try {
+    tools::Plotter plotter;
     serial::Serial serial_port;
     serial_port.setPort(port);
     serial_port.setBaudrate(921600);
@@ -151,6 +156,22 @@ int main(int argc, char ** argv)
 
       ++valid;
       print_feedback(feedback, valid, target_yaw, target_pitch);
+
+      const float rx_yaw = get_f32(feedback.data() + 21) * YAW_FEEDBACK_SCALE;
+      const float rx_pitch = get_f32(feedback.data() + 29);
+      const float rx_yaw_vel = get_f32(feedback.data() + 17) * YAW_FEEDBACK_SCALE;
+      const float rx_pitch_vel = get_f32(feedback.data() + 25);
+      nlohmann::json data;
+      data["t"] = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+      data["tx_yaw"] = target_yaw;
+      data["tx_pitch"] = target_pitch;
+      data["rx_yaw"] = rx_yaw;
+      data["rx_pitch"] = rx_pitch;
+      data["rx_yaw_vel"] = rx_yaw_vel;
+      data["rx_pitch_vel"] = rx_pitch_vel;
+      data["yaw_error"] = target_yaw - rx_yaw;
+      data["pitch_error"] = target_pitch - rx_pitch;
+      plotter.plot(data);
     }
 
     const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

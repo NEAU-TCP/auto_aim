@@ -80,21 +80,13 @@ int main(int argc, char * argv[])
                   : planner.plan(targets.front(), rx.bullet_speed);
     const bool effective_control = plan.control;
     const bool planner_fire = plan.fire;
-    // Judge the actual fire window with the future target angle against the
-    // latest lower-controller feedback, rather than MPC's internal tracking error.
-    const double fire_feedback_yaw = rx.yaw + yaw_zero_offset;
-    const double fire_feedback_yaw_error =
-      tools::limit_rad(plan.compensated_target_yaw - fire_feedback_yaw);
-    // RX pitch is reported in the lower-controller zero-point convention. Map
-    // it into the compensated command convention before comparing angles.
-    const double fire_feedback_pitch = pitch_sign * (rx.pitch - pitch_zero_offset);
-    const double fire_feedback_pitch_error =
-      plan.compensated_target_pitch - fire_feedback_pitch;
-    const double fire_feedback_error =
-      std::hypot(fire_feedback_yaw_error, fire_feedback_pitch_error);
-    const bool feedback_fire_ok =
-      connected && effective_control && fire_feedback_error < fire_thresh;
-    const bool fire_allowed = auto_fire && feedback_fire_ok;
+    // Judge the fire window using target-to-MPC tracking error.
+    const double fire_mpc_yaw_error =
+      tools::limit_rad(plan.compensated_target_yaw - plan.yaw);
+    const double fire_mpc_pitch_error = plan.compensated_target_pitch - plan.pitch;
+    const double fire_mpc_error = std::hypot(fire_mpc_yaw_error, fire_mpc_pitch_error);
+    const bool mpc_fire_ok = connected && effective_control && fire_mpc_error < fire_thresh;
+    const bool fire_allowed = auto_fire && mpc_fire_ok;
     if (effective_control) {
       tx.yaw = plan.yaw;
       tx.yaw_vel = plan.yaw_vel;
@@ -143,16 +135,16 @@ int main(int argc, char * argv[])
       plot_data["tx_pitch"] = tx.pitch;
       // Keep fire-control evaluation visible even when auto_fire is disabled.
       // fire_command is the actual bit sent to the lower controller.
-      plot_data["fire_control"] = feedback_fire_ok ? 1 : 0;
-      plot_data["fire_candidate"] = feedback_fire_ok ? 1 : 0;
+      plot_data["fire_control"] = mpc_fire_ok ? 1 : 0;
+      plot_data["fire_candidate"] = mpc_fire_ok ? 1 : 0;
       plot_data["fire_command"] = (tx.gimbal_control & 0x01) ? 1 : 0;
       plot_data["auto_fire_enabled"] = auto_fire ? 1 : 0;
       plot_data["planner_fire"] = planner_fire ? 1 : 0;
-      plot_data["fire_feedback_yaw_error"] = fire_feedback_yaw_error;
-      plot_data["fire_feedback_pitch_error"] = fire_feedback_pitch_error;
-      plot_data["fire_feedback_error"] = fire_feedback_error;
-      plot_data["fire_feedback_yaw"] = fire_feedback_yaw;
-      plot_data["fire_feedback_pitch"] = fire_feedback_pitch;
+      plot_data["fire_mpc_yaw_error"] = fire_mpc_yaw_error;
+      plot_data["fire_mpc_pitch_error"] = fire_mpc_pitch_error;
+      plot_data["fire_mpc_error"] = fire_mpc_error;
+      plot_data["fire_mpc_yaw"] = plan.yaw;
+      plot_data["fire_mpc_pitch"] = plan.pitch;
       plot_data["feedback_yaw"] = state.yaw;
       plot_data["feedback_pitch"] = state.pitch;
       plot_data["yaw_error"] = tools::limit_rad(tx.yaw - state.yaw);
@@ -290,11 +282,30 @@ int main(int argc, char * argv[])
       auto aim_image_points = solver.reproject_armor(
         aim_xyza.head(3), aim_xyza[3], target.armor_type, target.name);
       tools::draw_points(img, aim_image_points, {0, 0, 255});
-      if (!aim_image_points.empty()) {
-        cv::Point2f aim_center{0.0F, 0.0F};
-        for (const auto & point : aim_image_points) aim_center += point;
-        aim_center *= 1.0F / static_cast<float>(aim_image_points.size());
-        cv::drawMarker(img, aim_center, {0, 0, 255}, cv::MARKER_CROSS, 28, 2);
+
+      // Project the predicted projectile impact at the target's horizontal
+      // range using the MPC pitch command and measured muzzle speed.
+      double bullet_speed = rx.bullet_speed;
+      if (bullet_speed < 10.0 || bullet_speed > 25.0) bullet_speed = 22.0;
+      const double horizontal_distance = aim_xyza.head<2>().norm();
+      const double pitch_offset = yaml["pitch_offset"] ? yaml["pitch_offset"].as<double>() / 57.3 : 0.0;
+      const double pitch_zero_offset =
+        yaml["pitch_zero_offset"] ? yaml["pitch_zero_offset"].as<double>() / 57.3 : 0.0;
+      const double launch_elevation = -(plan.pitch + pitch_offset + pitch_zero_offset);
+      const double cos_elevation = std::cos(launch_elevation);
+      if (plan.control && horizontal_distance > 1e-3 && std::abs(cos_elevation) > 1e-3) {
+        constexpr double gravity = 9.7833;
+        const double impact_z =
+          horizontal_distance * std::tan(launch_elevation) -
+          gravity * horizontal_distance * horizontal_distance /
+            (2.0 * bullet_speed * bullet_speed * cos_elevation * cos_elevation);
+        const Eigen::Vector3d impact_world(aim_xyza.x(), aim_xyza.y(), impact_z);
+        auto impact_pixels = solver.world2pixel(
+          {cv::Point3f(static_cast<float>(impact_world.x()), static_cast<float>(impact_world.y()),
+                       static_cast<float>(impact_world.z()))});
+        if (!impact_pixels.empty()) {
+          cv::drawMarker(img, impact_pixels.front(), {255, 0, 255}, cv::MARKER_TILTED_CROSS, 24, 2);
+        }
       }
     }
 

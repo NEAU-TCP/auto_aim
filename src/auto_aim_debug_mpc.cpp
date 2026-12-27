@@ -46,7 +46,6 @@ int main(int argc, char * argv[])
 
   const auto yaml = YAML::LoadFile(config_path);
   const bool auto_fire = yaml["auto_fire"] ? yaml["auto_fire"].as<bool>() : false;
-  const double fire_thresh = yaml["fire_thresh"] ? yaml["fire_thresh"].as<double>() : 0.0035;
   const double yaw_zero_offset =
     yaml["yaw_zero_offset"] ? yaml["yaw_zero_offset"].as<double>() / 57.3 : 0.0;
   const double pitch_zero_offset =
@@ -80,13 +79,8 @@ int main(int argc, char * argv[])
                   : planner.plan(targets.front(), rx.bullet_speed);
     const bool effective_control = plan.control;
     const bool planner_fire = plan.fire;
-    // Judge the fire window using target-to-MPC tracking error.
-    const double fire_mpc_yaw_error =
-      tools::limit_rad(plan.compensated_target_yaw - plan.yaw);
-    const double fire_mpc_pitch_error = plan.compensated_target_pitch - plan.pitch;
-    const double fire_mpc_error = std::hypot(fire_mpc_yaw_error, fire_mpc_pitch_error);
-    const bool mpc_fire_ok = connected && effective_control && fire_mpc_error < fire_thresh;
-    const bool fire_allowed = auto_fire && mpc_fire_ok;
+    // Planner owns the target-to-MPC fire decision.
+    const bool fire_allowed = auto_fire && connected && effective_control && plan.fire;
     if (effective_control) {
       tx.yaw = plan.yaw;
       tx.yaw_vel = plan.yaw_vel;
@@ -135,14 +129,17 @@ int main(int argc, char * argv[])
       plot_data["tx_pitch"] = tx.pitch;
       // Keep fire-control evaluation visible even when auto_fire is disabled.
       // fire_command is the actual bit sent to the lower controller.
-      plot_data["fire_control"] = mpc_fire_ok ? 1 : 0;
-      plot_data["fire_candidate"] = mpc_fire_ok ? 1 : 0;
+      plot_data["fire_control"] = plan.fire ? 1 : 0;
+      plot_data["fire_candidate"] = plan.fire ? 1 : 0;
       plot_data["fire_command"] = (tx.gimbal_control & 0x01) ? 1 : 0;
       plot_data["auto_fire_enabled"] = auto_fire ? 1 : 0;
       plot_data["planner_fire"] = planner_fire ? 1 : 0;
-      plot_data["fire_mpc_yaw_error"] = fire_mpc_yaw_error;
-      plot_data["fire_mpc_pitch_error"] = fire_mpc_pitch_error;
-      plot_data["fire_mpc_error"] = fire_mpc_error;
+      plot_data["fire_mpc_yaw_error"] = tools::limit_rad(
+        plan.compensated_target_yaw - plan.yaw);
+      plot_data["fire_mpc_pitch_error"] = plan.compensated_target_pitch - plan.pitch;
+      plot_data["fire_mpc_error"] = std::hypot(
+        plot_data["fire_mpc_yaw_error"].get<double>(),
+        plot_data["fire_mpc_pitch_error"].get<double>());
       plot_data["fire_mpc_yaw"] = plan.yaw;
       plot_data["fire_mpc_pitch"] = plan.pitch;
       plot_data["feedback_yaw"] = state.yaw;

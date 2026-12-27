@@ -45,7 +45,14 @@ Plan Planner::plan(Target target, double bullet_speed)
     }
   }
   auto bullet_traj = tools::Trajectory(bullet_speed, min_dist, xyz.z());
-  target.predict(0.0f);
+  if (bullet_traj.unsolvable) {
+    tools::logger()->warn("Unsolvable target trajectory {:.2f}", bullet_speed);
+    return {false};
+  }
+  // The target was already predicted by the caller through the configured
+  // firing delay. Continue predicting by the projectile flight time so the
+  // aim point corresponds to where the target will be when the bullet arrives.
+  target.predict(bullet_traj.fly_time);
 
   // 2. Get trajectory
   double yaw0;
@@ -94,12 +101,10 @@ Plan Planner::plan(Target target, double bullet_speed)
   plan.pitch_vel = pitch_solver_->work->x(1, HALF_HORIZON);
   plan.pitch_acc = pitch_solver_->work->u(0, HALF_HORIZON);
 
-  auto shoot_offset_ = 2;
   plan.fire =
     std::hypot(
-      traj(0, HALF_HORIZON + shoot_offset_) - yaw_solver_->work->x(0, HALF_HORIZON + shoot_offset_),
-      traj(2, HALF_HORIZON + shoot_offset_) -
-        pitch_solver_->work->x(0, HALF_HORIZON + shoot_offset_)) < fire_thresh_;
+      tools::limit_rad(plan.compensated_target_yaw - plan.yaw),
+      plan.compensated_target_pitch - plan.pitch) < fire_thresh_;
   return plan;
 }
 

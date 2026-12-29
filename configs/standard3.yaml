@@ -47,7 +47,7 @@ pitch_offset: 0.0 # degree 2
 # 下位机 pitch 零点补偿，单位 degree
 pitch_zero_offset: 0.0
 # 下位机 pitch 反馈方向，按标定结果设为 1 或 -1
-tcp_serial_pitch_sign: 1.0
+tcp_serial_pitch_sign: -1.0
 comming_angle: 55 # degree
 leaving_angle: 20 # degree
 decision_speed: 7 # rad/s
@@ -78,7 +78,10 @@ camera_matrix: [ 1768.044795 ,0.000000 ,726.574040,
 distort_coeffs: [-0.071906 ,0.108809 ,-0.000421 ,-0.000405 ,0.000000]
 # 相机同理想情况的偏角: yaw-179.06 pitch1.81 roll0.78 degree
 R_camera2gimbal: [0.016220472104889305, -0.031721564906725022, -0.99936511776455506, 0.99977538312047487, -0.013121467963348676, 0.016643628955088318, -0.013641099332618121, -0.99941061100948658, 0.031501603302727554]
-t_camera2gimbal: [0.0969209743850037, -0.005722890217762906, -0.06235401037286817]
+
+t_camera2gimbal: [0.091897575721502242, -0.0068840223955312597, -0.034666156444448912]
+
+
 
 
 #####-----tcp_serial参数-----#####
@@ -100,7 +103,7 @@ can_interface: "can0"
 com_port: "/dev/gimbal"
 
 #####-----planner-----#####
-fire_thresh: 0.00001
+fire_thresh: 0.003
   
 max_yaw_acc: 50
 Q_yaw: [9e6, 0]

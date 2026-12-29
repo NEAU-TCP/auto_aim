@@ -101,10 +101,15 @@ Plan Planner::plan(Target target, double bullet_speed)
   plan.pitch_vel = pitch_solver_->work->x(1, HALF_HORIZON);
   plan.pitch_acc = pitch_solver_->work->u(0, HALF_HORIZON);
 
-  plan.fire =
-    std::hypot(
-      tools::limit_rad(plan.compensated_target_yaw - plan.yaw),
-      plan.compensated_target_pitch - plan.pitch) < fire_thresh_;
+  // Match the fire check to the short look-ahead point used by the planner,
+  // after the target has already been advanced by firing delay + bullet flight.
+  constexpr int shoot_offset = 2;
+  constexpr int fire_index = HALF_HORIZON + shoot_offset;
+  const double fire_yaw_error = tools::limit_rad(
+    traj(0, fire_index) - yaw_solver_->work->x(0, fire_index));
+  const double fire_pitch_error =
+    traj(2, fire_index) - pitch_solver_->work->x(0, fire_index);
+  plan.fire = std::hypot(fire_yaw_error, fire_pitch_error) < fire_thresh_;
   return plan;
 }
 
